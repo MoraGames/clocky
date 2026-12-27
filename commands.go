@@ -37,29 +37,6 @@ var (
 
 func init() {
 	Commands = map[string]Command{
-		"alias": {
-			Name:             "alias",
-			ShortDescription: "Mostra la lista di tutti gli schemi e dei loro vecchi nomi",
-			LongDescription:  "Mostra la lista di tutti gli schemi disponibili in gioco, per ciascuno di essi indica (se disponibile) il vecchio nome che rispecchiava il pattern dello schema.",
-			Category:         "di gioco",
-			Syntax:           "/alias",
-			AdminOnly:        false,
-			Execute: func(msg tgbotapi.Message) error {
-				if len(events.Sets) == 0 {
-					sendMessage(tgbotapi.NewMessage(msg.Chat.ID, "Nessuno schema trovato."), msg.MessageID)
-					return nil
-				}
-				rawText := "**Nome nuovo => %%Nome vecchio%%**\n\n"
-				for _, set := range events.Sets {
-					rawText += fmt.Sprintf("%v => %%%%%v%%%%\n", set.Name, set.Pattern)
-				}
-				entities, text := utils.ParseToEntities(rawText, TelegramUsersList)
-				respMsg := tgbotapi.NewMessage(msg.Chat.ID, text)
-				respMsg.Entities = entities
-				sendMessage(respMsg, msg.MessageID)
-				return nil
-			},
-		},
 		"credits": {
 			Name:             "credits",
 			ShortDescription: "Mostra informazioni sul progetto e il suo autore",
