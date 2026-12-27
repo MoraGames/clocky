@@ -37,29 +37,6 @@ var (
 
 func init() {
 	Commands = map[string]Command{
-		"alias": {
-			Name:             "alias",
-			ShortDescription: "Mostra la lista di tutti gli schemi e dei loro vecchi nomi",
-			LongDescription:  "Mostra la lista di tutti gli schemi disponibili in gioco, per ciascuno di essi indica (se disponibile) il vecchio nome che rispecchiava il pattern dello schema.",
-			Category:         "di gioco",
-			Syntax:           "/alias",
-			AdminOnly:        false,
-			Execute: func(msg tgbotapi.Message) error {
-				if len(events.Sets) == 0 {
-					sendMessage(tgbotapi.NewMessage(msg.Chat.ID, "Nessuno schema trovato."), msg.MessageID)
-					return nil
-				}
-				rawText := "**Nome nuovo => %%Nome vecchio%%**\n\n"
-				for _, set := range events.Sets {
-					rawText += fmt.Sprintf("%v => %%%%%v%%%%\n", set.Name, set.Pattern)
-				}
-				entities, text := utils.ParseToEntities(rawText, TelegramUsersList)
-				respMsg := tgbotapi.NewMessage(msg.Chat.ID, text)
-				respMsg.Entities = entities
-				sendMessage(respMsg, msg.MessageID)
-				return nil
-			},
-		},
 		"credits": {
 			Name:             "credits",
 			ShortDescription: "Mostra informazioni sul progetto e il suo autore",
@@ -244,46 +221,80 @@ func init() {
 		},
 		"list": {
 			Name:             "list",
-			ShortDescription: "Mostra la lista degli schemi o degli effetti attualmente attivi",
-			LongDescription:  "A seconda del parametro, \"sets\" o \"effects\", viene mostrata la lista corrispondente. Se non viene specificato alcun argomento, entrambe le liste verranno mostrate.",
+			ShortDescription: "Mostra la lista degli schemi o degli effetti attualmente attivi o generalmente disponibili",
+			LongDescription:  "A seconda del parametro, \"sets\" o \"effects\", viene mostrata la lista corrispondente. Se non viene specificato alcun argomento, entrambe le liste verranno mostrate.  Il parametro \"all\" permette di visualizzare tutti gli schemi o effetti disponibili anziché solo quelli attivi attualmente.",
 			Category:         "di gioco",
-			Syntax:           "/list [\"sets\"|\"effects\"]",
+			Syntax:           "/list [\"sets\"|\"effects\"] [\"all\"]",
 			AdminOnly:        false,
 			Execute: func(msg tgbotapi.Message) error {
 				var args []string
 				if cmdArgs := msg.CommandArguments(); cmdArgs != "" {
 					args = strings.Split(cmdArgs, " ")
 				}
-				if len(args) > 1 {
+				if len(args) > 2 {
 					sendMessage(tgbotapi.NewMessage(msg.Chat.ID, "Uso non valido del comando. Usa /help per maggiori informazioni."), msg.MessageID)
 					return fmt.Errorf("wrong number of arguments")
 				}
-				if len(args) == 1 && args[0] != "sets" && args[0] != "effects" {
+				if len(args) == 1 && args[0] != "sets" && args[0] != "effects" && args[0] != "all" {
 					sendMessage(tgbotapi.NewMessage(msg.Chat.ID, "Argomento sconosciuto. Usa /help per maggiori informazioni."), msg.MessageID)
 					return fmt.Errorf("unknown argument")
 				}
+				if len(args) == 2 && args[1] != "all" {
+					sendMessage(tgbotapi.NewMessage(msg.Chat.ID, "Argomento sconosciuto. Usa /help per maggiori informazioni."), msg.MessageID)
+					return fmt.Errorf("unknown argument")
+				}
+
 				var rawText string
-				if len(args) == 0 || args[0] == "sets" {
-					sets := events.Events.Stats.EnabledSets
+				showAll := len(args) > 0 && args[len(args)-1] == "all"
+				showSets := len(args) == 0 || args[0] == "sets" || args[0] == "all"
+				showEffects := len(args) == 0 || args[0] == "effects" || args[0] == "all"
+
+				if showSets {
+					sets := make([]string, 0)
+					var activeSets map[string]struct{}
+					if showAll {
+						activeSets = make(map[string]struct{}, len(events.Events.Stats.EnabledSets))
+						for _, setName := range events.Events.Stats.EnabledSets {
+							activeSets[setName] = struct{}{}
+						}
+						for _, set := range events.Sets {
+							sets = append(sets, set.Name)
+						}
+					} else {
+						sets = append(sets, events.Events.Stats.EnabledSets...)
+					}
 					sort.Slice(sets, func(i, j int) bool {
 						return sets[i] < sets[j]
 					})
 
-					rawText += fmt.Sprintf("**Schemi attivi (%v):**\n", len(sets))
+					title := "Schemi attivi"
+					if showAll {
+						title = "Schemi disponibili"
+					}
+					rawText += fmt.Sprintf("**%v (%v):**\n", title, len(sets))
 					for _, setName := range sets {
-						rawText += fmt.Sprintf(" | %q\n", setName)
+						rawText += fmt.Sprintf(" | %q", setName)
+						if _, active := activeSets[setName]; showAll && active {
+							rawText += " -> attivo"
+						}
+						rawText += "\n"
 					}
 					rawText += "\n"
 				}
-				if len(args) == 0 || args[0] == "effects" {
-					effects := slicefyEffects()
+				if showEffects {
+					effects := slicefyEffects(showAll)
 
-					rawText += fmt.Sprintf("**Effetti presenti (%v):**\n", len(effects))
+					title := "Effetti presenti"
+					if showAll {
+						title = "Effetti disponibili"
+					}
+					rawText += fmt.Sprintf("**%v (%v):**\n", title, len(effects))
 					for _, effect := range effects {
 						rawText += fmt.Sprintf(" | %q = %v\n", effect.Name, effect.Amount)
 					}
 					rawText += "\n"
 				}
+
 				entities, text := utils.ParseToEntities(rawText, TelegramUsersList)
 				respMsg := tgbotapi.NewMessage(msg.Chat.ID, text)
 				respMsg.Entities = entities
@@ -570,14 +581,14 @@ func init() {
 				if len(args) == 2 {
 					championshipStats := ComposeMessage(
 						[]string{
-							"**Statistiche del campionato:**\n"
-							"- Punti: %v\n- Partecipazioni: %v\n- Vittorie: %v\n- Sconfitte: %v\n\n"
+							"**Statistiche del campionato:**\n",
+							"- Punti: %v\n- Partecipazioni: %v\n- Vittorie: %v\n- Sconfitte: %v\n\n",
 							"- Punti/Partecipazioni: %.2f\n- Punti/Vittorie: %.2f\n- Vittorie/Partecipazioni: %.2f\n\n",
 							"- Streak vittorie: %v\n- Streak partecipazioni: %v\n- Streak assenze: %v\n\n",
 						},
 						user.ChampionshipPoints, user.ChampionshipEventPartecipations, user.ChampionshipEventWins, user.ChampionshipEventPartecipations-user.ChampionshipEventWins,
 						float64(user.ChampionshipPoints)/float64(user.ChampionshipEventPartecipations), float64(user.ChampionshipPoints)/float64(user.ChampionshipEventWins), float64(user.ChampionshipEventWins)/float64(user.ChampionshipEventPartecipations),
-						user.ChampionshipWinStreak, user.ChampionshipPartecipationStreak, user.ChampionshipAbsenceStreak
+						user.ChampionshipWinStreak, user.ChampionshipParticipationStreak, user.ChampionshipAbsenceStreak,
 					)
 					if events.CurrentChampionship != nil && events.CurrentChampionship.IsFogActive(time.Now()) {
 						championshipStats = fmt.Sprintf("**Statistiche del campionato:**\n- Punti: %v\n- Partecipazioni: %v\n- Vittorie: %v\n- Sconfitte: %v\n\n- Punti/Partecipazioni: %v\n- Punti/Vittorie: %v\n- Vittorie/Partecipazioni: %v\n\n", fogSpoiler(), user.ChampionshipEventPartecipations, user.ChampionshipEventWins, user.ChampionshipEventPartecipations-user.ChampionshipEventWins, fogSpoiler(), fogSpoiler(), fogSpoiler())
@@ -635,7 +646,7 @@ func init() {
 						float64(user.DailyPoints)/float64(user.DailyEventWins), float64(user.DailyEventWins)/float64(user.DailyEventPartecipations),
 						championshipStats,
 						user.DailyPartecipationStreak, user.DailyActivityStreak,
-						user.OverheatingPoints
+						user.OverheatingPoints,
 					)
 				}
 
@@ -798,9 +809,24 @@ type EffectPresence struct {
 	Amount int
 }
 
-func slicefyEffects() []EffectPresence {
-	out := make([]EffectPresence, 0, len(events.Events.Stats.EnabledEffects))
-	for effectName, effectNum := range events.Events.Stats.EnabledEffects {
+func slicefyEffects(all bool) []EffectPresence {
+	effectAmounts := events.Events.Stats.EnabledEffects
+	if all {
+		out := make([]EffectPresence, 0, len(structs.Effects))
+		for effectName := range structs.Effects {
+			out = append(out, EffectPresence{
+				Name:   effectName,
+				Amount: effectAmounts[effectName],
+			})
+		}
+		sort.Slice(out, func(i, j int) bool {
+			return out[i].Name < out[j].Name
+		})
+		return out
+	}
+
+	out := make([]EffectPresence, 0, len(effectAmounts))
+	for effectName, effectNum := range effectAmounts {
 		out = append(out, EffectPresence{
 			Name:   effectName,
 			Amount: effectNum,

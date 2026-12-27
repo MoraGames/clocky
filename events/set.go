@@ -50,10 +50,13 @@ var (
 		"Short Rapid Fall": shortRapidFall,
 		"Double":           double,
 		"Short Triple":     shortTriple,
-		"Perfect Square":   perfectSquare,
-		"Equal Twins":      equalTwins,
-		"Half":             half,
-		"Flexible Rise":    flexibleRise,
+		//"Perfect Square":   perfectSquare,
+		"Equal Twins":   equalTwins,
+		"Half":          half,
+		"Flexible Rise": flexibleRise,
+		"Perfect Cube":  perfectCube,
+		"Blackjack":     blackJack,
+		"Meridian":      meridian,
 	}
 	Sets     = defaultSets()
 	SetsJson = SetFile{}
@@ -92,10 +95,13 @@ func defaultSets() SetSlice {
 		{"Short Rapid Fall", "?e:ca", "static", false, false, shortRapidFall},
 		{"Double", "n:2*n", "static", false, false, double},
 		{"Short Triple", "[unnamed]", "static", false, false, shortTriple},
-		{"Perfect Square", "[unnamed]", "static", false, false, perfectSquare},
+		//{"Perfect Square", "[unnamed]", "static", false, false, perfectSquare},
 		{"Equal Twins", "aa:bb", "static", false, false, equalTwins},
 		{"Half", "2*n:n", "static", false, false, half},
 		{"Flexible Rise", "a:b", "static", false, false, flexibleRise},
+		{"Perfect Cube", "[unnamed]", "static", false, false, perfectCube},
+		{"Blackjack", "[unnamed]", "static", false, false, blackJack},
+		{"Meridian", "[unnamed]", "static", false, false, meridian},
 	}
 }
 
@@ -249,12 +255,12 @@ func shortTriple(_, h2, m1, m2 int) bool {
 	return 3*h2 == (m1*10)+m2
 }
 
-// [unnamed]
-func perfectSquare(h1, h2, m1, m2 int) bool {
-	total := (h1 * 1000) + (h2 * 100) + (m1 * 10) + (m2)
-	sqrt := int(math.Sqrt(float64(total)))
-	return (sqrt * sqrt) == total
-}
+// Notes: This set is deprecated in favor of the similar but smaller set "perfect cube"
+// func perfectSquare(h1, h2, m1, m2 int) bool {
+// 	total := (h1 * 1000) + (h2 * 100) + (m1 * 10) + (m2)
+// 	sqrt := int(math.Sqrt(float64(total)))
+// 	return (sqrt * sqrt) == total
+// }
 
 // aa:bb
 func equalTwins(h1, h2, m1, m2 int) bool {
@@ -269,4 +275,23 @@ func half(h1, h2, m1, m2 int) bool {
 // [unnamed]
 func flexibleRise(h1, h2, m1, m2 int) bool {
 	return (h2 == h1+1 || h2 == h1+2) && (m1 == h2+1 || m1 == h2+2) && (m2 == m1+1 || m2 == m1+2)
+}
+
+// [unnamed]
+func perfectCube(h1, h2, m1, m2 int) bool {
+	total := (h1 * 1000) + (h2 * 100) + (m1 * 10) + (m2)
+	cbrt := int(math.Cbrt(float64(total)))
+	return (cbrt * cbrt * cbrt) == total
+}
+
+// [unnamed]
+func blackJack(h1, h2, m1, m2 int) bool {
+	return h1+h2+m1+m2 == 21
+}
+
+// [unnamed]
+func meridian(h1, h2, m1, m2 int) bool {
+	h := h1*10 + h2
+	m := m1*10 + m2
+	return h-m == 12 || m-h == 12
 }
