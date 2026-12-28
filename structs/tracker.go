@@ -22,6 +22,8 @@ type Activity struct {
 	Message               string
 	SuccessfulInteraction bool  // Commands = executed, Non-events = sent, Events = participated
 	WinnerUserID          int64 // Only for active events, track wich user won
+	EventSequence         int64
+	EventButtonCombo      bool
 }
 
 type EventParticipation struct {

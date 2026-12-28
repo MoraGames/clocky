@@ -120,6 +120,10 @@ func run(utils types.Utils, data types.Data) {
 
 					hasPartecipated := event.HasPartecipated(update.Message.From.ID)
 					if !hasPartecipated {
+						if !user.CanParticipateInEvent(event.Sequence) {
+							rejectOverheatedParticipation(update.Message, event, user, curTime, utils)
+							continue
+						}
 						user.RegisterEventParticipation(event.Sequence)
 					}
 
@@ -212,7 +216,7 @@ func run(utils types.Utils, data types.Data) {
 						if !event.ButtonCombo {
 							user.TotalPoints += event.Activation.EarnedPoints
 							user.TotalEventWins++
-							user.RegisterEventWin()
+							user.RegisterEventWin(event.Sequence)
 							user.ChampionshipPoints += event.Activation.EarnedPoints
 							user.ChampionshipEventWins++
 							user.DailyPoints += event.Activation.EarnedPoints
@@ -232,6 +236,8 @@ func run(utils types.Utils, data types.Data) {
 						Message:               update.Message.Text,
 						SuccessfulInteraction: !hasPartecipated,
 						WinnerUserID:          0,
+						EventSequence:         event.Sequence,
+						EventButtonCombo:      event.ButtonCombo,
 					})
 					if !event.ButtonCombo {
 						activity := UserTrackers[update.Message.From.ID].DailyActivities[len(UserTrackers[update.Message.From.ID].DailyActivities)-1].Activities
@@ -239,23 +245,6 @@ func run(utils types.Utils, data types.Data) {
 						activity[len(activity)-1].WinnerUserID = update.Message.From.ID
 					}
 				} else {
-					// Calculate the delay from o' clock and winner user
-					delay := curTime.Sub(time.Date(event.Activation.ArrivedAt.Year(), event.Activation.ArrivedAt.Month(), event.Activation.ArrivedAt.Day(), event.Activation.ArrivedAt.Hour(), event.Activation.ArrivedAt.Minute(), 0, 0, event.Activation.ArrivedAt.Location()))
-					delta := curTime.Sub(event.Activation.ActivatedAt)
-
-					// Respond to the user with event already activated informations
-					msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("L'evento è già stato attivato da %v +%.3fs fa.\nHai impiegato +%.3fs.", event.Activation.ActivatedBy.UserName, delta.Round(time.Millisecond).Seconds(), delay.Round(time.Millisecond).Seconds()))
-					msg.ReplyToMessageID = update.Message.MessageID
-					data.Bot.Send(msg)
-
-					// Log Event already activated
-					utils.Logger.WithFields(logrus.Fields{
-						"actBy": event.Activation.ActivatedBy,
-						"actAt": event.Activation.ActivatedAt.Format(utils.TimeFormat),
-						"delta": delta,
-						"delay": delay,
-					}).Debug("Event already activated")
-
 					// Add the user to the data structure if they have never participated before
 					user, exist := Users[update.Message.From.ID]
 					if !exist {
@@ -271,6 +260,10 @@ func run(utils types.Utils, data types.Data) {
 					// Add partecipations to the user if they have never participated the event before
 					hasPartecipated := event.HasPartecipated(update.Message.From.ID)
 					if !hasPartecipated {
+						if !user.CanParticipateInEvent(event.Sequence) {
+							rejectOverheatedParticipation(update.Message, event, user, curTime, utils)
+							continue
+						}
 						user.RegisterEventParticipation(event.Sequence)
 						event.Partecipate(user, curTime)
 						user.TotalEventPartecipations++
@@ -290,7 +283,26 @@ func run(utils types.Utils, data types.Data) {
 						Message:               update.Message.Text,
 						SuccessfulInteraction: !hasPartecipated,
 						WinnerUserID:          event.Activation.ActivatedBy.TelegramID,
+						EventSequence:         event.Sequence,
+						EventButtonCombo:      event.ButtonCombo,
 					})
+
+					// Calculate the delay from o' clock and winner user
+					delay := curTime.Sub(time.Date(event.Activation.ArrivedAt.Year(), event.Activation.ArrivedAt.Month(), event.Activation.ArrivedAt.Day(), event.Activation.ArrivedAt.Hour(), event.Activation.ArrivedAt.Minute(), 0, 0, event.Activation.ArrivedAt.Location()))
+					delta := curTime.Sub(event.Activation.ActivatedAt)
+
+					// Respond to the user with event already activated informations
+					msg := tgbotapi.NewMessage(update.Message.Chat.ID, fmt.Sprintf("L'evento è già stato attivato da %v +%.3fs fa.\nHai impiegato +%.3fs.", event.Activation.ActivatedBy.UserName, delta.Round(time.Millisecond).Seconds(), delay.Round(time.Millisecond).Seconds()))
+					msg.ReplyToMessageID = update.Message.MessageID
+					data.Bot.Send(msg)
+
+					// Log Event already activated
+					utils.Logger.WithFields(logrus.Fields{
+						"actBy": event.Activation.ActivatedBy,
+						"actAt": event.Activation.ActivatedAt.Format(utils.TimeFormat),
+						"delta": delta,
+						"delay": delay,
+					}).Debug("Event already activated")
 				}
 
 				// Save the users file with updated Users data structure
@@ -311,6 +323,28 @@ func run(utils types.Utils, data types.Data) {
 			SaveUserTrackers(utils)
 		}
 	}
+}
+
+func rejectOverheatedParticipation(message *tgbotapi.Message, event *events.Event, user *structs.User, receivedAt time.Time, utils types.Utils) {
+	Users[message.From.ID] = user
+	UserTrackers[message.From.ID].PushActivity(structs.Activity{
+		TelegramTime:         message.Time(),
+		ServerReceivingTime:  receivedAt,
+		ServerCompletionTime: time.Now(),
+		Type:                 structs.NonEventActivity,
+		Message:              message.Text,
+		EventSequence:        event.Sequence,
+		EventButtonCombo:     event.ButtonCombo,
+	})
+	sendMessage(
+		tgbotapi.NewMessage(message.Chat.ID, fmt.Sprintf(
+			"Sei in overheating (%d punti). Questo evento non viene conteggiato; potrai partecipare di nuovo quando il livello scende sotto 40.",
+			user.OverheatingPoints,
+		)),
+		message.MessageID,
+	)
+	saveUsers(utils)
+	SaveUserTrackers(utils)
 }
 
 func scheduleButtonComboExpiration(event *events.Event, bot *tgbotapi.BotAPI) {
@@ -370,7 +404,7 @@ func handleButtonComboCallback(update tgbotapi.Update, receivedAt time.Time, uti
 	}
 	winner.TotalPoints += event.Activation.EarnedPoints + bonus
 	winner.TotalEventWins++
-	winner.RegisterEventWin()
+	winner.RegisterEventWin(event.Sequence)
 	winner.ChampionshipPoints += event.Activation.EarnedPoints + bonus
 	winner.ChampionshipEventWins++
 	winner.DailyPoints += event.Activation.EarnedPoints + bonus
@@ -389,6 +423,8 @@ func handleButtonComboCallback(update tgbotapi.Update, receivedAt time.Time, uti
 		Message:               "button combo",
 		SuccessfulInteraction: true,
 		WinnerUserID:          winnerID,
+		EventSequence:         event.Sequence,
+		EventButtonCombo:      event.ButtonCombo,
 	})
 
 	_, _ = App.BotAPI.Request(tgbotapi.NewCallback(callback.ID, "Pulsante registrato!"))

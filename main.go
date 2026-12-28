@@ -162,7 +162,7 @@ func main() {
 	ScheduleJokerAnnouncements()
 
 	//manage data migrations
-	manageMigrations()
+	manageMigrations(types.Utils{Config: App.Config, Logger: App.Logger, TimeFormat: "15:04:05.000000 MST -07:00"})
 
 	//start the scheduler and run the bot
 	App.GocronScheduler.Start()

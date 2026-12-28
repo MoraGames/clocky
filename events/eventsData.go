@@ -136,6 +136,7 @@ func NewEventsData(newEffects bool, utils types.Utils) *EventsData {
 
 func (ed *EventsData) Reset(newEffects bool, writeMsgData *types.WriteMessageData, utils types.Utils) {
 	resetAt := time.Now()
+	ed.prepareSequenceReset(resetAt)
 	ed.Stats = EventsStats{0, 0, nil, 0, 0, 0, 0, make(map[string]int)}
 	ed.Expiration = currentDailyExpiration(resetAt)
 	ed.EnabledRandomSets(types.Interval{Min: 0.65, Max: 1.0}, types.Interval{Min: 0.10, Max: 0.20}, utils)
@@ -190,6 +191,20 @@ func (ed *EventsData) Reset(newEffects bool, writeMsgData *types.WriteMessageDat
 	if writeMsgData != nil {
 		ed.WriteResetMessage(writeMsgData, utils)
 	}
+}
+
+func (ed *EventsData) lastElapsedEventSequence(at time.Time) int64 {
+	var lastElapsedSequence int64
+	for _, event := range ed.Map {
+		if event.Enabled && event.Sequence > lastElapsedSequence && !event.Time.After(at) {
+			lastElapsedSequence = event.Sequence
+		}
+	}
+	return lastElapsedSequence
+}
+
+func (ed *EventsData) prepareSequenceReset(at time.Time) {
+	ed.NextEventSequence = ed.lastElapsedEventSequence(at)
 }
 
 func (ed *EventsData) assignEventSequences() {
