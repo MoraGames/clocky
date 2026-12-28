@@ -293,5 +293,5 @@ func blackJack(h1, h2, m1, m2 int) bool {
 func meridian(h1, h2, m1, m2 int) bool {
 	h := h1*10 + h2
 	m := m1*10 + m2
-	return h-m == 12 || m-h == 12
+	return (h-m == 12 || m-h == 12) && h < 24 && m < 24
 }
